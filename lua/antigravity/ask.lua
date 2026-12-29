@@ -1,3 +1,7 @@
+--- Interactive selection and whole-file prompting (`<leader>ia` / `:AntigravityAsk`).
+--- Opens an interactive `agy` terminal in a right-hand vertical split seeded with the
+--- user's prompt, file link, optional LSP diagnostics, Treesitter scope, and unsaved-buffer note.
+
 local config = require("antigravity.config")
 local summary = require("antigravity.summary")
 local treesitter = require("antigravity.treesitter")
@@ -11,6 +15,8 @@ local SEVERITY_NAMES = {
   [vim.diagnostic.severity.HINT] = "HINT",
 }
 
+--- Collect and format LSP diagnostics overlapping `[start_line, end_line]` (1-indexed).
+--- Sorted deterministically and capped at 12 entries / 1200 chars to stay lean.
 ---@param bufnr integer
 ---@param start_line integer 1-indexed
 ---@param end_line integer 1-indexed
@@ -64,6 +70,7 @@ local function collect_diagnostics(bufnr, start_line, end_line)
   return out
 end
 
+--- Return `abs_path` relative to `root` when inside it, else its basename or `"[No Name]"`.
 ---@param abs_path string
 ---@param root string
 ---@return string
@@ -79,6 +86,7 @@ local function relative_path(abs_path, root)
   return vim.fs.basename(abs_path)
 end
 
+--- Build a selection context table enriched with modified flag, diagnostics, and scope.
 ---@param bufnr integer
 ---@param start_line integer
 ---@param end_line integer
@@ -120,6 +128,7 @@ local function build_selection(bufnr, start_line, end_line, lines)
   }
 end
 
+--- Format a human-readable line or line-range label (`"line 5"` or `"lines 2-8"`).
 ---@param sel table
 ---@return string
 local function format_line_ref(sel)
@@ -129,6 +138,8 @@ local function format_line_ref(sel)
   return string.format("lines %d-%d", sel.start_line, sel.end_line)
 end
 
+--- Capture the live Visual selection before exiting Visual mode (using `getpos("v")`
+--- and `vim.fn.getregion`, with a linewise fallback for non-visual calls).
 ---@return table
 function M.get_visual_selection()
   local bufnr = vim.api.nvim_get_current_buf()
@@ -152,6 +163,7 @@ function M.get_visual_selection()
   return build_selection(bufnr, start_line, end_line, lines)
 end
 
+--- Build a line-range selection from 1-indexed `[line1, line2]` in `bufnr`.
 ---@param bufnr? integer
 ---@param line1 integer
 ---@param line2 integer
@@ -164,6 +176,9 @@ function M.get_range_selection(bufnr, line1, line2)
   return build_selection(bufnr, s, e, lines)
 end
 
+--- Build a whole-file context for `bufnr`.
+--- For named files, sets `text = nil` so only the file link (and file-wide diagnostics)
+--- are sent; unnamed buffers still include their text since they have no disk path.
 ---@param bufnr? integer
 ---@return table
 function M.get_file_selection(bufnr)
@@ -197,6 +212,7 @@ function M.get_file_selection(bufnr)
   }
 end
 
+--- Assemble the interactive prompt from user input and selection/file metadata.
 ---@param user_input string
 ---@param sel table
 ---@return string
@@ -252,6 +268,7 @@ function M.build_prompt(user_input, sel)
   return table.concat(parts, "\n")
 end
 
+--- Build the `agy` CLI argv using `--prompt-interactive=<prompt>` as the final flag.
 ---@param full_prompt string
 ---@return string[]
 function M.build_argv(full_prompt)
@@ -277,6 +294,8 @@ function M.build_argv(full_prompt)
   return argv
 end
 
+--- Open an interactive `agy` terminal in a right vertical split (`botright vsplit`).
+--- Optionally closes on exit code 0 and runs `checktime` to reload disk edits.
 ---@param full_prompt string
 ---@param root string
 ---@return { win: integer, buf: integer, job: integer }
@@ -328,6 +347,7 @@ function M.open_split(full_prompt, root)
   return { win = win, buf = buf, job = job }
 end
 
+--- Prompt the user via `vim.ui.input` (unless `initial_prompt` is given) and open the split.
 ---@param sel table
 ---@param initial_prompt? string
 function M.prompt_and_open(sel, initial_prompt)
@@ -353,10 +373,12 @@ function M.prompt_and_open(sel, initial_prompt)
   end)
 end
 
+--- Prompt with the current file (whole-file mode; Normal-mode `<leader>ia`).
 function M.ask_file()
   M.prompt_and_open(M.get_file_selection(0))
 end
 
+--- Capture the active Visual selection, exit Visual mode, and prompt the user.
 function M.ask_visual()
   local sel = M.get_visual_selection()
   local esc = vim.api.nvim_replace_termcodes("<Esc>", true, false, true)
@@ -364,6 +386,7 @@ function M.ask_visual()
   M.prompt_and_open(sel)
 end
 
+--- Handler for `:AntigravityAsk [prompt]` (range = selection, no range = whole file).
 ---@param opts { line1: integer, line2: integer, range: integer, args?: string }
 function M.ask_command(opts)
   opts = opts or {}
@@ -376,6 +399,7 @@ function M.ask_command(opts)
   M.prompt_and_open(sel, opts.args)
 end
 
+--- Register Normal-mode (whole file) and Visual-mode (selection) `ask.keymap` mappings.
 function M.setup()
   local ask_cfg = config.get().ask
   if ask_cfg and ask_cfg.enabled and ask_cfg.keymap then

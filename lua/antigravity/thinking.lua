@@ -1,3 +1,7 @@
+--- Virtual ghost-line renderer for model `thinking` text.
+--- Displays wrapped lines above the cursor row (`virt_lines_above = true`) and
+--- clears them automatically on the first actual cursor movement or buffer leave.
+
 local config = require("antigravity.config")
 
 local M = {}
@@ -8,21 +12,25 @@ local augroup_name = "AntigravityThinking"
 ---@type { bufnr: integer, row: integer, extmark_id: integer, init_row: integer, init_col: integer, text: string }|nil
 local state = nil
 
+--- Return the extmark namespace used for thinking ghost lines.
 ---@return integer
 function M.namespace()
   return ns
 end
 
+--- Return true when thinking ghost lines are currently displayed.
 ---@return boolean
 function M.is_active()
   return state ~= nil
 end
 
+--- Return the active thinking state table (primarily for inspection/tests).
 ---@return table|nil
 function M.get_state()
   return state
 end
 
+--- Remove the active thinking extmark and clear its dismissal autocmds.
 function M.clear()
   vim.api.nvim_create_augroup(augroup_name, { clear = true })
   if state ~= nil then
@@ -33,6 +41,8 @@ function M.clear()
   end
 end
 
+--- Trim blank edges, word-wrap `text` to `max_width`, and cap at `max_lines`.
+--- Appends `"…"` to the final line when content is truncated.
 ---@param text string
 ---@param max_width integer
 ---@param max_lines integer
@@ -103,6 +113,8 @@ function M.wrap_lines(text, max_width, max_lines)
   return wrapped
 end
 
+--- Display `text` as virtual ghost lines directly above 0-indexed `row` in `bufnr`.
+--- Clears automatically on `BufLeave` or the first real cursor move away from `(init_row, init_col)`.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param text string
@@ -151,6 +163,7 @@ function M.show(bufnr, row, text)
     virt_lines_above = true,
   })
 
+  -- Record the cursor position so synthetic redraw events at the same spot do not dismiss it.
   local cursor = vim.api.nvim_win_get_cursor(0)
   state = {
     bufnr = bufnr,

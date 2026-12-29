@@ -1,8 +1,14 @@
+--- Async runner and response post-processor for headless `agy` CLI invocations.
+
 local config = require("antigravity.config")
 local history = require("antigravity.history")
 
 local M = {}
 
+--- Normalize raw model output into an insertable completion string.
+--- Strips accidental markdown fences, ignores the `NO_COMPLETION` sentinel,
+--- removes echoed `<CURSOR>` markers, preserves line-1 indentation, deduplicates
+--- an already-typed `line_before` prefix, and caps the result to `max_lines`.
 ---@param raw? string
 ---@param ctx? table
 ---@param max_lines? integer
@@ -35,6 +41,7 @@ function M.clean_completion(raw, ctx, max_lines)
 
   text = table.concat(lines, "\n")
 
+  -- Strip duplicated prefix when the model echoes text already before the cursor.
   if ctx and ctx.line_before and ctx.line_before ~= "" then
     local lb = ctx.line_before
     if text:sub(1, #lb) == lb then
@@ -68,6 +75,7 @@ function M.clean_completion(raw, ctx, max_lines)
   return result
 end
 
+--- Read the most recent non-empty `thinking` field from a saved conversation transcript.
 ---@param conversation_id string
 ---@return string|nil
 function M.extract_thinking_from_transcript(conversation_id)
@@ -88,6 +96,8 @@ function M.extract_thinking_from_transcript(conversation_id)
   return nil
 end
 
+--- Decode an `--output-format json` response from `agy`, falling back to raw text.
+--- When `decoded.thinking` is absent, checks the saved JSONL transcript by `conversation_id`.
 ---@param stdout? string
 ---@return string text
 ---@return { thinking?: string|nil, conversation_id?: string|nil, usage?: table|nil, status?: string|nil } meta
@@ -114,6 +124,8 @@ function M.parse_response(stdout)
   return stdout or "", {}
 end
 
+--- Run a single headless `agy` prompt asynchronously via `vim.system()`.
+--- Returns a handle with `cancel()` that terminates the child process and suppresses callbacks.
 ---@param prompt string
 ---@param opts? { cwd?: string, raw?: boolean }
 ---@param on_done fun(stdout: string|nil, err: string|nil, meta?: table)
@@ -123,6 +135,7 @@ function M.complete(prompt, opts, on_done)
   local cfg = config.get().backend
   local timeout_s = math.max(1, math.floor((cfg.timeout_ms or 15000) / 1000))
 
+  -- Keep all flags before `-p=<prompt>` so `-p` does not consume another flag as its argument.
   local argv = {
     cfg.cmd,
     "--output-format",
@@ -157,6 +170,7 @@ function M.complete(prompt, opts, on_done)
     if cancelled then
       return
     end
+    -- Defer parsing out of libuv's fast event callback because transcript lookup calls `vim.fn`.
     vim.schedule(function()
       if cancelled then
         return

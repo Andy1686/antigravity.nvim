@@ -1,7 +1,12 @@
+--- Saved `agy` conversation history browser (`:AntigravityHistory`).
+--- Parses `agy conversations list`, reads local JSONL transcripts, renders Markdown,
+--- and uses `Snacks.picker` (with `vim.ui.select` fallback) when multiple exist.
+
 local config = require("antigravity.config")
 
 local M = {}
 
+--- Read an entire file synchronously using libuv, returning nil if missing or empty.
 ---@param path string
 ---@return string|nil
 local function read_file(path)
@@ -19,6 +24,7 @@ local function read_file(path)
   return data
 end
 
+--- Parse tabular output from `agy conversations list` and sort newest-first.
 ---@param stdout? string
 ---@return table[]
 function M.parse_list_output(stdout)
@@ -58,6 +64,7 @@ function M.parse_list_output(stdout)
   return convs
 end
 
+--- Locate a conversation's JSONL transcript across configured `brain_dirs`.
 ---@param id string
 ---@return string|nil
 function M.find_transcript_path(id)
@@ -79,6 +86,7 @@ function M.find_transcript_path(id)
   return nil
 end
 
+--- Decode each non-empty line of a JSONL transcript, skipping malformed lines safely.
 ---@param path string
 ---@return table[]
 function M.parse_transcript(path)
@@ -98,6 +106,7 @@ function M.parse_transcript(path)
   return steps
 end
 
+--- Extract the inner `<USER_REQUEST>` body and strip internal metadata XML blocks.
 ---@param content string
 ---@return string
 local function clean_user_content(content)
@@ -110,6 +119,7 @@ local function clean_user_content(content)
   return vim.trim(cleaned)
 end
 
+--- Split multi-line `text` and append each line to `lines`.
 ---@param lines string[]
 ---@param text string
 local function append_text_lines(lines, text)
@@ -118,6 +128,7 @@ local function append_text_lines(lines, text)
   end
 end
 
+--- Render a conversation's metadata, token totals, and transcript steps as Markdown lines.
 ---@param conv table
 ---@return string[]
 function M.format_conversation(conv)
@@ -222,6 +233,7 @@ function M.format_conversation(conv)
   return lines
 end
 
+--- Open a read-only Markdown scratch split for `conv` (`q` to close).
 ---@param conv table
 ---@return integer
 function M.open_viewer(conv)
@@ -250,6 +262,8 @@ function M.open_viewer(conv)
   return scratch
 end
 
+--- Present `conversations` in `Snacks.picker` with live Markdown preview,
+--- falling back to `vim.ui.select` when Snacks is not installed.
 ---@param conversations table[]
 function M.pick(conversations)
   local snacks = _G.Snacks
@@ -313,6 +327,7 @@ function M.pick(conversations)
   end)
 end
 
+--- Fetch saved conversations asynchronously via `agy conversations list`.
 ---@param callback fun(convs: table[]|nil, err: string|nil)
 function M.list(callback)
   local cfg = config.get()
@@ -343,6 +358,8 @@ function M.list(callback)
   end)
 end
 
+--- Entry point for `:AntigravityHistory`: notify if empty, open directly if one,
+--- or open the picker if multiple conversations exist.
 function M.open()
   M.list(function(convs, err)
     if err then

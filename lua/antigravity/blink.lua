@@ -1,3 +1,7 @@
+--- `blink.cmp` source adapter (compatible with v1 and v2).
+--- Reuses `antigravity.completion.request()` so blink completions share the same
+--- Treesitter context, cached project summary, LRU cache, spinner, and stats.
+
 local completion = require("antigravity.completion")
 
 ---@class antigravity.BlinkSource
@@ -5,6 +9,7 @@ local completion = require("antigravity.completion")
 local source = {}
 source.__index = source
 
+--- Create a new source instance for `blink.cmp`.
 ---@param opts? table
 ---@param _provider_config? table
 ---@return antigravity.BlinkSource
@@ -20,11 +25,13 @@ function source.new(opts, _provider_config)
   }, source)
 end
 
+--- Report whether inline completions are currently enabled (`:AntigravityToggle`).
 ---@return boolean
 function source:enabled()
   return completion.is_enabled()
 end
 
+--- Trim and ellipsis-truncate the first line for the completion menu label.
 ---@param text string
 ---@param max_len integer
 ---@return string
@@ -36,6 +43,9 @@ local function make_label(text, max_len)
   return trimmed
 end
 
+--- Fetch completions for `blink.cmp`.
+--- When `manual_only` is true (default), non-manual triggers only check the 0-token cache.
+--- Returns a cancellation callback when an async `agy` process is started.
 ---@param ctx table
 ---@param callback fun(response: table)
 ---@return (fun(): nil)|nil
@@ -52,6 +62,7 @@ function source:get_completions(ctx, callback)
     cache_only = cache_only,
   }, function(text, ag_ctx, err)
     if err or not text or text == "" then
+      -- Mark incomplete so blink.cmp re-queries when the user later triggers manually.
       callback({
         items = {},
         is_incomplete_forward = true,
@@ -60,6 +71,7 @@ function source:get_completions(ctx, callback)
       return
     end
 
+    -- Prepend the typed keyword prefix so blink.cmp's fuzzy matcher keeps the item.
     local row = cursor[1] - 1
     local col = cursor[2]
     local line = (ctx and ctx.line) or vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
@@ -75,6 +87,7 @@ function source:get_completions(ctx, callback)
       filterText = kw_prefix .. text_first_line,
       kind = vim.lsp.protocol.CompletionItemKind.Text,
       kind_icon = self.opts.kind_icon,
+      -- Use PlainText so literal `$` or `{}` in generated code is not parsed as snippets.
       insertTextFormat = vim.lsp.protocol.InsertTextFormat.PlainText,
       textEdit = {
         newText = full_text,

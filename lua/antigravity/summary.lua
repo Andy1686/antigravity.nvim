@@ -1,10 +1,15 @@
+--- Frozen, disk-cached, timestamp-free project summary generator.
+--- Keeping bytes stable across calls lets repeated completions benefit from prefix caching.
+
 local config = require("antigravity.config")
 local backend = require("antigravity.backend")
 local treesitter = require("antigravity.treesitter")
 
 local M = {}
 
+-- Files searched upward by `vim.fs.root` to identify the project root.
 local ROOT_MARKERS = { ".git", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Makefile" }
+-- Directories skipped by the fallback filesystem walk when `git ls-files` is unavailable.
 local SKIP_DIRS = {
   [".git"] = true,
   node_modules = true,
@@ -14,9 +19,11 @@ local SKIP_DIRS = {
   [".venv"] = true,
 }
 
+-- Per-root in-memory cache so repeated completions never touch disk.
 ---@type table<string, string>
 local mem_cache = {}
 
+--- Read an entire file synchronously using libuv, returning nil if missing or empty.
 ---@param path string
 ---@return string|nil
 local function read_file(path)
@@ -34,6 +41,7 @@ local function read_file(path)
   return data
 end
 
+--- Write `content` to `path`, creating parent directories as needed.
 ---@param path string
 ---@param content string
 ---@return boolean
@@ -51,6 +59,7 @@ local function write_file(path, content)
   return ok
 end
 
+--- Return `tbl`'s keys sorted lexicographically for deterministic output.
 ---@param tbl table|nil
 ---@return string[]
 local function sorted_keys(tbl)
@@ -65,6 +74,7 @@ local function sorted_keys(tbl)
   return keys
 end
 
+--- Return up to the first `limit` trimmed non-empty lines from `text`.
 ---@param text string
 ---@param limit integer
 ---@return string[]
@@ -82,6 +92,7 @@ local function first_non_empty_lines(text, limit)
   return out
 end
 
+--- Extract compact metadata hints from common manifests and `README.md`.
 ---@param root string
 ---@return string[]
 local function collect_metadata(root)
@@ -130,6 +141,7 @@ local function collect_metadata(root)
   return meta
 end
 
+--- Bounded recursive directory walk used when `git ls-files` is unavailable or empty.
 ---@param root string
 ---@param max_files integer
 ---@return string[]
@@ -172,6 +184,7 @@ local function scan_files_fallback(root, max_files)
   return files
 end
 
+--- Collect a sorted, capped list of project file paths (`git ls-files` with walk fallback).
 ---@param root string
 ---@param max_files integer
 ---@return string[]
@@ -204,6 +217,7 @@ local function collect_files(root, max_files)
   return files
 end
 
+--- Truncate `text` to at most `max_chars` bytes.
 ---@param text string
 ---@param max_chars integer
 ---@return string
@@ -214,6 +228,7 @@ local function truncate(text, max_chars)
   return text:sub(1, max_chars)
 end
 
+--- Resolve the project root for `bufnr`, falling back to the current working directory.
 ---@param bufnr? integer
 ---@return string
 function M.get_root(bufnr)
@@ -225,6 +240,7 @@ function M.get_root(bufnr)
   return vim.fn.getcwd()
 end
 
+--- Compute the deterministic disk cache path for a project root.
 ---@param root string
 ---@return string
 function M.cache_path(root)
@@ -233,6 +249,7 @@ function M.cache_path(root)
   return vim.fs.joinpath(cfg.cache_dir, hash .. ".md")
 end
 
+--- Build a 0-token, deterministic Markdown project snapshot (no timestamps).
 ---@param root string
 ---@return string
 function M.build_deterministic(root)
@@ -258,6 +275,7 @@ function M.build_deterministic(root)
     end
   end
 
+  -- Append key symbols after `## Files` so `max_chars` truncation preserves the file list.
   if cfg.include_symbols and #files > 0 then
     local max_symbol_files = cfg.max_symbol_files or 12
     local symbol_lines = {}
@@ -268,6 +286,7 @@ function M.build_deterministic(root)
       end
       if rel:sub(1, 4) ~= "... " then
         local full_path = vim.fs.joinpath(root, rel)
+        -- Skip oversized files and the synthetic "... (N more files)" summary line.
         local stat = vim.uv.fs_stat(full_path)
         if stat and stat.type == "file" and stat.size > 0 and stat.size <= 32768 then
           local ft = vim.filetype.match({ filename = rel })
@@ -307,6 +326,7 @@ function M.build_deterministic(root)
   return truncate(table.concat(parts, "\n"), cfg.max_chars)
 end
 
+--- Return the cached summary for `bufnr`'s project (memory -> disk -> deterministic build).
 ---@param bufnr? integer
 ---@return string
 function M.get(bufnr)
@@ -332,6 +352,8 @@ function M.get(bufnr)
   return built
 end
 
+--- Rebuild the cached project summary.
+--- When `opts.use_llm` is true, sends the deterministic snapshot to `agy` for compression.
 ---@param bufnr? integer
 ---@param opts? { use_llm?: boolean, on_done?: fun(text: string|nil, err: string|nil) }
 ---@return string|table|nil
@@ -377,6 +399,7 @@ function M.refresh(bufnr, opts)
   end)
 end
 
+--- Open a scratch Markdown split displaying the cached summary and approx token count.
 ---@param bufnr? integer
 ---@return integer
 function M.show(bufnr)
@@ -408,6 +431,7 @@ function M.show(bufnr)
   return scratch
 end
 
+--- Clear the in-memory summary cache (disk cache files remain untouched).
 function M.clear_memory()
   mem_cache = {}
 end

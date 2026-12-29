@@ -1,3 +1,7 @@
+--- Inline completion orchestrator shared by standalone ghost mode and `blink.cmp`.
+--- Manages the LRU cache, debounce/cooldown timer, in-flight cancellation, type-ahead
+--- reuse, notifications, spinner/thinking feedback, and session statistics.
+
 local config = require("antigravity.config")
 local Cache = require("antigravity.cache")
 local summary = require("antigravity.summary")
@@ -15,11 +19,13 @@ local in_flight = nil
 local timer = nil
 local request_id = 0
 local last_auto_ms = 0
+-- Guards against re-triggering `TextChangedI` when `accept()` mutates the buffer.
 local suppress_next_trigger = false
 local enabled = config.get().completion.enabled
 local last_edit_row = nil
 local last_edit_len = nil
 
+-- Cumulative session counters reported by `:AntigravityStats`.
 local stats = {
   requests = 0,
   cache_hits = 0,
@@ -30,6 +36,7 @@ local stats = {
   approx_output_tokens = 0,
 }
 
+--- Stop and close the active auto-trigger debounce timer if any.
 local function stop_timer()
   if timer then
     pcall(function()
@@ -40,6 +47,7 @@ local function stop_timer()
   end
 end
 
+--- Advance `request_id` and cancel any currently running standalone request.
 local function cancel_in_flight()
   request_id = request_id + 1
   if in_flight then
@@ -49,6 +57,7 @@ local function cancel_in_flight()
   end
 end
 
+--- Return true if `bufnr` is a valid, modifiable normal buffer allowed by `filetypes`.
 ---@param bufnr integer
 ---@return boolean
 local function is_buffer_allowed(bufnr)
@@ -72,15 +81,18 @@ local function is_buffer_allowed(bufnr)
   return allowed["*"] ~= false
 end
 
+--- Return true when inline completions are enabled.
 ---@return boolean
 function M.is_enabled()
   return enabled == true
 end
 
+--- Enable inline completions.
 function M.enable()
   enabled = true
 end
 
+--- Disable inline completions and clear all pending timers, jobs, and overlays.
 function M.disable()
   enabled = false
   stop_timer()
@@ -90,6 +102,7 @@ function M.disable()
   ghost.clear()
 end
 
+--- Toggle inline completions on or off and return the new enabled state.
 ---@return boolean
 function M.toggle()
   if enabled then
@@ -100,6 +113,7 @@ function M.toggle()
   return enabled
 end
 
+--- Accept the full standalone ghost suggestion while suppressing `TextChangedI` re-triggers.
 ---@return boolean
 function M.accept()
   if not ghost.has_suggestion() then
@@ -117,6 +131,7 @@ function M.accept()
   return ok
 end
 
+--- Accept only the next word-sized chunk of the standalone ghost suggestion.
 ---@return boolean
 function M.accept_word()
   if not ghost.has_suggestion() then
@@ -134,6 +149,7 @@ function M.accept_word()
   return ok
 end
 
+--- Cancel timers/requests and clear spinner, thinking lines, and ghost text.
 function M.dismiss()
   stop_timer()
   cancel_in_flight()
@@ -142,6 +158,10 @@ function M.dismiss()
   ghost.clear()
 end
 
+--- Shared async completion pipeline used by both `M.trigger()` and `antigravity.blink`.
+--- Handles allowlist checks, LRU caching, optional `cache_only` mode, notifications,
+--- spinner/thinking UI, response cleaning, and session stats.
+--- Returns a handle with an idempotent `cancel()` method when a backend call is launched.
 ---@param opts? { bufnr?: integer, cursor?: integer[], manual?: boolean, cache_only?: boolean }
 ---@param callback fun(text: string|nil, ctx: table|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
@@ -264,6 +284,8 @@ function M.request(opts, callback)
   }
 end
 
+--- Trigger a completion request for standalone ghost-text mode.
+--- Discards stale results if the buffer, changedtick, or cursor changed while waiting.
 ---@param opts? { manual?: boolean, force?: boolean }
 function M.trigger(opts)
   opts = opts or {}
@@ -307,6 +329,7 @@ function M.trigger(opts)
   end)
 end
 
+--- Return a snapshot copy of session counters including current LRU cache size.
 ---@return table
 function M.get_stats()
   local copy = vim.deepcopy(stats)
@@ -314,6 +337,7 @@ function M.get_stats()
   return copy
 end
 
+--- Reset timers, in-flight jobs, UI overlays, LRU cache, and session stats.
 function M.reset_state()
   stop_timer()
   cancel_in_flight()
@@ -336,6 +360,8 @@ function M.reset_state()
   }
 end
 
+--- Handle `TextChangedI`: trim matching type-ahead ghost text locally, cancel stale
+--- requests, and optionally schedule a debounced/cooled-down auto-trigger.
 ---@param bufnr integer
 function M.on_text_changed_i(bufnr)
   if suppress_next_trigger then
@@ -401,6 +427,7 @@ function M.on_text_changed_i(bufnr)
   end)
 end
 
+--- Register completion autocmds and standalone Insert-mode keymaps from `config`.
 function M.setup()
   local opts = config.get()
   enabled = opts.completion.enabled
@@ -455,6 +482,7 @@ function M.setup()
       noremap = true,
       desc = "Antigravity: Trigger inline completion",
     })
+    -- Also bind `<C-@>` because many Linux terminals emit NUL for Ctrl+Space.
     if km.trigger == "<C-Space>" then
       vim.keymap.set("i", "<C-@>", trigger_cb, {
         silent = true,
@@ -464,6 +492,7 @@ function M.setup()
     end
   end
 
+  -- Defer buffer mutations with `vim.schedule` inside `expr = true` keymaps to avoid E565 textlock.
   if km.accept then
     vim.keymap.set("i", km.accept, function()
       if ghost.has_suggestion(0) then

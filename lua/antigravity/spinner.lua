@@ -1,3 +1,6 @@
+--- Animated Braille spinner rendered in the signcolumn/statuscolumn while `agy` is running.
+--- Uses monotonic tokens so a finishing stale request never stops a newer request's spinner.
+
 local config = require("antigravity.config")
 
 local M = {}
@@ -5,21 +8,26 @@ local M = {}
 local ns = vim.api.nvim_create_namespace("antigravity_spinner")
 local DEFAULT_FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
+-- Monotonic id incremented on each `M.start()` call for token isolation.
 local active_id = 0
 
 ---@type { id: integer, bufnr: integer, row: integer, extmark_id: integer, frame_idx: integer, timer: any }|nil
 local state = nil
 
+--- Return the extmark namespace used for the signcolumn spinner.
 ---@return integer
 function M.namespace()
   return ns
 end
 
+--- Return true when a spinner animation is currently active.
 ---@return boolean
 function M.is_active()
   return state ~= nil
 end
 
+--- Stop the active spinner and remove its extmark.
+--- When `token` is provided, only stops the spinner if it matches that token.
 ---@param token? integer
 function M.stop(token)
   if not state then
@@ -41,6 +49,8 @@ function M.stop(token)
   end
 end
 
+--- Start animating the spinner on 0-indexed `row` of `bufnr`.
+--- Returns a token to pass to `M.stop(token)`, or nil when disabled/invalid.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@return integer|nil
@@ -99,6 +109,7 @@ function M.start(bufnr, row)
           return
         end
         state.frame_idx = (state.frame_idx % #frames) + 1
+        -- Update the existing extmark in place via `id` instead of deleting/recreating.
         local ok, id = pcall(vim.api.nvim_buf_set_extmark, state.bufnr, ns, state.row, 0, {
           id = state.extmark_id,
           sign_text = frames[state.frame_idx],

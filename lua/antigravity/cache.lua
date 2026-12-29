@@ -1,3 +1,6 @@
+--- Minimal bounded LRU cache used to reuse inline completion responses.
+--- `order[1]` is the least-recently-used key and `order[#order]` is the most-recently-used key.
+
 local M = {}
 
 ---@class AntigravityLRUCache
@@ -7,6 +10,7 @@ local M = {}
 local Cache = {}
 Cache.__index = Cache
 
+--- Construct a new LRU cache holding at most `max_size` entries.
 ---@param max_size? integer
 ---@return AntigravityLRUCache
 function M.new(max_size)
@@ -17,6 +21,7 @@ function M.new(max_size)
   }, Cache)
 end
 
+--- Remove `key` from the recency list if present.
 ---@param order string[]
 ---@param key string
 local function remove_from_order(order, key)
@@ -28,6 +33,7 @@ local function remove_from_order(order, key)
   end
 end
 
+--- Look up `key` and promote it to most-recently-used on a hit.
 ---@param key string
 ---@return any
 function Cache:get(key)
@@ -40,6 +46,8 @@ function Cache:get(key)
   return value
 end
 
+--- Insert or update `key`, evicting the least-recently-used entry when full.
+--- Setting `value = nil` removes the key from the cache.
 ---@param key string
 ---@param value any
 function Cache:set(key, value)
@@ -64,11 +72,13 @@ function Cache:set(key, value)
   end
 end
 
+--- Remove all entries from the cache.
 function Cache:clear()
   self.entries = {}
   self.order = {}
 end
 
+--- Return the current number of cached entries.
 ---@return integer
 function Cache:size()
   return #self.order

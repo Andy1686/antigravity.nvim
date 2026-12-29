@@ -1,5 +1,10 @@
+--- Language-agnostic Treesitter helpers for AST-aware completion and ask context.
+--- Extracts imports, out-of-window symbol signatures, enclosing scopes, and comment/string
+--- cursor flags, degrading gracefully whenever a parser is not installed.
+
 local M = {}
 
+-- AST node types treated as enclosing scopes and extractable symbol declarations.
 local SCOPE_TYPES = {
   function_declaration = true,
   function_definition = true,
@@ -25,6 +30,7 @@ local SCOPE_TYPES = {
   mod_item = true,
 }
 
+-- AST node types representing imports/includes across common languages.
 local IMPORT_TYPES = {
   import_statement = true,
   import_from_statement = true,
@@ -36,6 +42,7 @@ local IMPORT_TYPES = {
   extern_crate_declaration = true,
 }
 
+-- Container body nodes inspected one level deep for methods/members inside classes or impls.
 local CONTAINER_BODY_TYPES = {
   block = true,
   class_body = true,
@@ -45,6 +52,7 @@ local CONTAINER_BODY_TYPES = {
   body = true,
 }
 
+--- Resolve the Treesitter parser language name for `bufnr`'s filetype.
 ---@param bufnr integer
 ---@return string|nil
 local function get_lang_for_buf(bufnr)
@@ -59,6 +67,7 @@ local function get_lang_for_buf(bufnr)
   return nil
 end
 
+--- Safely parse `bufnr` once and return its syntax tree root, or nil if unavailable.
 ---@param bufnr integer
 ---@return TSNode|nil
 local function get_root(bufnr)
@@ -79,6 +88,7 @@ local function get_root(bufnr)
   return trees[1]:root()
 end
 
+--- Truncate `text` to at most `max_chars` bytes.
 ---@param text string
 ---@param max_chars integer
 ---@return string
@@ -89,6 +99,8 @@ local function cap_text(text, max_chars)
   return text:sub(1, max_chars)
 end
 
+--- Extract the trimmed first non-empty line of `node` (capped at 160 chars).
+--- Omits bodies and line numbers so signatures stay compact and prefix-cache stable.
 ---@param node TSNode
 ---@param source integer|string
 ---@return string|nil
@@ -106,6 +118,7 @@ local function signature_line(node, source)
   return nil
 end
 
+--- Detect top-level Lua `require(...)` statements (not covered by `IMPORT_TYPES`).
 ---@param node TSNode
 ---@param source integer|string
 ---@return boolean
@@ -121,6 +134,7 @@ local function is_lua_require(node, source)
   return text:find("require%s*[%(%'%\"]") ~= nil
 end
 
+--- Walk up to 4 ancestors of `node` to detect comment or string contexts.
 ---@param node TSNode|nil
 ---@return boolean in_comment
 ---@return boolean in_string
@@ -149,6 +163,8 @@ local function flags_from_node(node)
   return in_comment, in_string, node_type
 end
 
+--- Fetch the smallest AST node at 0-indexed `(row, col)`.
+--- Retries at `col - 1` when the cursor sits at end-of-line on the root node.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -176,6 +192,7 @@ local function get_node_at_pos(bufnr, row, col, root)
   return node
 end
 
+--- Join `lines` with newlines without exceeding `max_chars` total bytes.
 ---@param lines string[]
 ---@param max_chars integer
 ---@return string
@@ -196,6 +213,8 @@ local function join_capped(lines, max_chars)
   return table.concat(out, "\n")
 end
 
+--- Collect top-level and 1-level nested declaration signatures under `root`.
+--- Optionally filters nodes with `filter_fn` (e.g., to skip symbols already in view).
 ---@param root TSNode
 ---@param source integer|string
 ---@param max_symbols integer
@@ -256,6 +275,7 @@ local function collect_symbols(root, source, max_symbols, max_chars, filter_fn)
   return out
 end
 
+--- Report whether 0-indexed `(row, col)` in `bufnr` falls inside a comment or string.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -274,6 +294,8 @@ function M.cursor_flags(bufnr, row, col)
   }
 end
 
+--- Walk upward from `(row, col)` collecting up to `max_scope_depth` enclosing scopes,
+--- returned outermost-to-innermost as deduplicated signature lines.
 ---@param root TSNode
 ---@param bufnr integer
 ---@param row integer 0-indexed
@@ -315,6 +337,8 @@ local function collect_enclosing_scopes(root, bufnr, row, col, opts)
   return scope_lines, node
 end
 
+--- Return enclosing scope signature lines at 0-indexed `(row, col)` in `bufnr`.
+--- Returns an empty list if no Treesitter parser is available.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -329,6 +353,8 @@ function M.get_enclosing_scopes(bufnr, row, col, opts)
   return scope_lines
 end
 
+--- Parse `bufnr` once and extract imports, out-of-window symbols, enclosing scopes,
+--- and cursor flags around `[window_start_row, window_end_row]`.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -393,6 +419,8 @@ function M.extract_buffer_context(bufnr, row, col, window_start_row, window_end_
   }
 end
 
+--- Parse raw source text using a string parser and return compact symbol signatures.
+--- Used by `antigravity.summary` to build `## Key Symbols` without opening buffers.
 ---@param source string
 ---@param lang string
 ---@param max_symbols? integer

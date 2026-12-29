@@ -1,3 +1,7 @@
+--- Inline ghost-text renderer for standalone completion mode.
+--- Displays the first line with `virt_text_pos = "inline"` and remaining lines as
+--- `virt_lines`, supporting local type-ahead trimming and full/word acceptance.
+
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("antigravity_ghost")
@@ -5,11 +9,13 @@ local ns = vim.api.nvim_create_namespace("antigravity_ghost")
 ---@type { bufnr: integer, row: integer, col: integer, text: string, extmark_id: integer }|nil
 local state = nil
 
+--- Return the extmark namespace used for ghost text.
 ---@return integer
 function M.namespace()
   return ns
 end
 
+--- Return true when a non-empty suggestion is active (optionally scoped to `bufnr`).
 ---@param bufnr? integer
 ---@return boolean
 function M.has_suggestion(bufnr)
@@ -22,11 +28,13 @@ function M.has_suggestion(bufnr)
   return vim.api.nvim_buf_is_valid(state.bufnr)
 end
 
+--- Return the internal ghost-text state table (primarily for inspection/tests).
 ---@return table|nil
 function M.get_state()
   return state
 end
 
+--- Delete the active ghost-text extmark and reset state.
 function M.clear()
   if state ~= nil then
     pcall(vim.api.nvim_buf_del_extmark, state.bufnr, ns, state.extmark_id)
@@ -34,6 +42,7 @@ function M.clear()
   end
 end
 
+--- Render `text` as ghost text anchored at 0-indexed `(row, col)` in `bufnr`.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -73,6 +82,8 @@ function M.show(bufnr, row, col, text)
   }
 end
 
+--- Trim the active ghost suggestion locally when the user types matching characters.
+--- Returns true when the edit matched the suggestion prefix (saving a backend call).
 ---@param bufnr integer
 ---@return boolean
 function M.try_typeahead(bufnr)
@@ -104,6 +115,7 @@ function M.try_typeahead(bufnr)
   return false
 end
 
+--- Insert `chunk` at 0-indexed `(row, col)` and move the cursor to the end of the inserted text.
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -128,6 +140,7 @@ local function insert_chunk(bufnr, row, col, chunk)
   return end_row, end_col
 end
 
+--- Insert the entire active suggestion and clear the ghost extmark.
 ---@return boolean
 function M.accept()
   if not M.has_suggestion() then
@@ -139,6 +152,7 @@ function M.accept()
   return true
 end
 
+--- Extract the next word, punctuation run, or newline+indentation chunk from `text`.
 ---@param text string
 ---@return string
 local function next_word_chunk(text)
@@ -151,6 +165,7 @@ local function next_word_chunk(text)
     or text
 end
 
+--- Insert only the next word-sized chunk and keep the remainder displayed as ghost text.
 ---@return boolean
 function M.accept_word()
   if not M.has_suggestion() then

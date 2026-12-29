@@ -1,9 +1,14 @@
+--- Windowed Fill-in-the-Middle context extraction and prompt assembly.
+--- Orders prompt sections static-first (`instructions -> summary -> file/AST -> code`)
+--- to maximize server-side prefix caching and minimize token churn.
+
 local config = require("antigravity.config")
 local summary = require("antigravity.summary")
 local treesitter = require("antigravity.treesitter")
 
 local M = {}
 
+--- Return `bufnr`'s path relative to `root` when inside it, else its basename or `"[No Name]"`.
 ---@param bufnr integer
 ---@param root string
 ---@return string
@@ -20,6 +25,8 @@ local function relative_filepath(bufnr, root)
   return vim.fs.basename(name)
 end
 
+--- Slice prefix/suffix windows around `cursor` and enrich with Treesitter context.
+--- Falls back to raw top-of-file header lines only when AST imports are empty.
 ---@param bufnr? integer
 ---@param cursor? integer[] { row (1-indexed), col (0-indexed) }
 ---@return table
@@ -90,6 +97,7 @@ function M.extract(bufnr, cursor)
     scopes = ts.scopes
   end
 
+  -- Use raw top-of-file lines only as a fallback so imports are not duplicated.
   local header = ""
   if imports == "" and start_row > 1 and cfg.header_lines > 0 then
     local header_end = math.min(cfg.header_lines, start_row - 1)
@@ -102,6 +110,7 @@ function M.extract(bufnr, cursor)
   local root = summary.get_root(bufnr)
   local filepath = relative_filepath(bufnr, root)
   local filetype = vim.bo[bufnr].filetype or ""
+  -- Hash the path and tight cursor neighborhood for fast repeat-context LRU hits.
   local cache_key = vim.fn.sha256(filepath .. "\0" .. prefix:sub(-200) .. "\0" .. suffix:sub(1, 120))
 
   return {
@@ -123,6 +132,8 @@ function M.extract(bufnr, cursor)
   }
 end
 
+--- Assemble the completion prompt in static-first order for prefix caching.
+--- Returns the prompt string and an approximate token count (`ceil(chars / 4)`).
 ---@param ctx table
 ---@param project_summary? string
 ---@return string prompt
@@ -167,6 +178,7 @@ function M.build_prompt(ctx, project_summary)
   return prompt, math.ceil(#prompt / 4)
 end
 
+--- Open a scratch Markdown split displaying the exact prompt built for `bufnr` (0 tokens).
 ---@param bufnr? integer
 ---@return integer
 function M.show(bufnr)
