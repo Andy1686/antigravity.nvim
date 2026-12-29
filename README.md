@@ -5,7 +5,7 @@ A lightweight Neovim plugin for disciplined, token-conscious inline completions 
 ## Features
 
 - [x] "Tab" style completion / suggestion
-- [ ] Prompt with selected zone as context
+- [x] Prompt with selected zone as context
 
 ## Prerequisites
 
@@ -90,6 +90,19 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
       limit = 50,
       sort = "age",
     },
+    ask = {
+      enabled = true,
+      keymap = "<leader>ia", -- visual mode; stays active even when keymaps = false
+      model = nil, -- nil uses agy's default interactive model
+      effort = nil,
+      extra_args = {},
+      split_width = nil, -- e.g. 0.4 (40%) or 80 (columns)
+      include_diagnostics = true,
+      include_scope = true,
+      checktime_on_exit = true,
+      start_insert = true,
+      close_on_exit = true,
+    },
   },
 }
 ```
@@ -148,6 +161,7 @@ opts = {
 - `:AntigravitySummaryRefresh!` — compress the project summary using one `agy` call.
 - `:AntigravityStats` — show session stats (requests, cache hits, type-ahead hits, cancelled, errors, approximate tokens).
 - `:AntigravityHistory` — view saved `agy` conversation history (opens directly if there is one, or uses `Snacks.picker` with preview if there are multiple; falls back to `vim.ui.select`).
+- `:AntigravityAsk [prompt]` (range-enabled) — prompt `agy` in a vertical split on the right with the selected lines and file link (also bound to `<leader>ia` in Visual mode, even when `keymaps = false` for `blink.cmp`).
 
 ## Token-saving design
 

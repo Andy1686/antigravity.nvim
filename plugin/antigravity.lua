@@ -38,6 +38,14 @@ end, {
   desc = "Show saved agy conversation history (Snacks picker if multiple)",
 })
 
+vim.api.nvim_create_user_command("AntigravityAsk", function(opts)
+  require("antigravity").ask_command(opts)
+end, {
+  range = true,
+  nargs = "?",
+  desc = "Prompt agy in a right split with selected lines as context",
+})
+
 vim.api.nvim_create_user_command("AntigravitySummaryRefresh", function(opts)
   local use_llm = opts.bang == true
   if use_llm then

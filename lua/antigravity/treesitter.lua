@@ -274,6 +274,61 @@ function M.cursor_flags(bufnr, row, col)
   }
 end
 
+---@param root TSNode
+---@param bufnr integer
+---@param row integer 0-indexed
+---@param col integer 0-indexed
+---@param opts? table
+---@return string[] scope_lines
+---@return TSNode|nil node
+local function collect_enclosing_scopes(root, bufnr, row, col, opts)
+  opts = opts or {}
+  local max_scope_depth = opts.max_scope_depth or 4
+  local max_scope_chars = opts.max_scope_chars or 500
+
+  local node = get_node_at_pos(bufnr, row, col, root)
+  local raw_scopes = {}
+  local cur = node
+  while cur and #raw_scopes < max_scope_depth do
+    if SCOPE_TYPES[cur:type()] then
+      table.insert(raw_scopes, cur)
+    end
+    cur = cur:parent()
+  end
+
+  local scope_lines = {}
+  local seen = {}
+  local total = 0
+  for i = #raw_scopes, 1, -1 do
+    local sig = signature_line(raw_scopes[i], bufnr)
+    if sig and not seen[sig] then
+      local add = (#scope_lines == 0) and #sig or (#sig + 1)
+      if total + add > max_scope_chars then
+        break
+      end
+      seen[sig] = true
+      table.insert(scope_lines, sig)
+      total = total + add
+    end
+  end
+
+  return scope_lines, node
+end
+
+---@param bufnr integer
+---@param row integer 0-indexed
+---@param col integer 0-indexed
+---@param opts? table
+---@return string[]
+function M.get_enclosing_scopes(bufnr, row, col, opts)
+  local root = get_root(bufnr)
+  if not root then
+    return {}
+  end
+  local scope_lines = collect_enclosing_scopes(root, bufnr, row, col, opts)
+  return scope_lines
+end
+
 ---@param bufnr integer
 ---@param row integer 0-indexed
 ---@param col integer 0-indexed
@@ -322,27 +377,11 @@ function M.extract_buffer_context(bufnr, row, col, window_start_row, window_end_
     return start_row < window_start_row or start_row > window_end_row
   end)
 
-  local node = get_node_at_pos(bufnr, row, col, root)
+  local scope_lines, node = collect_enclosing_scopes(root, bufnr, row, col, {
+    max_scope_depth = max_scope_depth,
+    max_scope_chars = max_scope_chars,
+  })
   local in_comment, in_string = flags_from_node(node)
-
-  local raw_scopes = {}
-  local cur = node
-  while cur and #raw_scopes < max_scope_depth do
-    if SCOPE_TYPES[cur:type()] then
-      table.insert(raw_scopes, cur)
-    end
-    cur = cur:parent()
-  end
-
-  local scope_lines = {}
-  local seen = {}
-  for i = #raw_scopes, 1, -1 do
-    local sig = signature_line(raw_scopes[i], bufnr)
-    if sig and not seen[sig] then
-      seen[sig] = true
-      table.insert(scope_lines, sig)
-    end
-  end
 
   return {
     available = true,

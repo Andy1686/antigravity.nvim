@@ -77,6 +77,19 @@ M.defaults = {
       vim.fn.expand("~/.gemini/antigravity/brain"),
     },
   },
+  ask = {
+    enabled = true,
+    keymap = "<leader>ia",
+    model = nil,
+    effort = nil,
+    extra_args = {},
+    split_width = nil,
+    include_diagnostics = true,
+    include_scope = true,
+    checktime_on_exit = true,
+    start_insert = true,
+    close_on_exit = true,
+  },
 }
 
 M.options = vim.deepcopy(M.defaults)

@@ -1,3 +1,4 @@
+local ask = require("antigravity.ask")
 local config = require("antigravity.config")
 local completion = require("antigravity.completion")
 local context = require("antigravity.context")
@@ -12,7 +13,11 @@ M.config = config.get()
 function M.setup(opts)
   M.config = config.setup(opts)
   completion.setup()
+  ask.setup()
 end
+
+M.ask = ask.ask_visual
+M.ask_command = ask.ask_command
 
 M.trigger = completion.trigger
 M.accept = completion.accept

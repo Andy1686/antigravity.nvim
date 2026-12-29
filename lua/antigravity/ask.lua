@@ -1,0 +1,337 @@
+local config = require("antigravity.config")
+local summary = require("antigravity.summary")
+local treesitter = require("antigravity.treesitter")
+
+local M = {}
+
+local SEVERITY_NAMES = {
+  [vim.diagnostic.severity.ERROR] = "ERROR",
+  [vim.diagnostic.severity.WARN] = "WARN",
+  [vim.diagnostic.severity.INFO] = "INFO",
+  [vim.diagnostic.severity.HINT] = "HINT",
+}
+
+---@param bufnr integer
+---@param start_line integer 1-indexed
+---@param end_line integer 1-indexed
+---@return string[]
+local function collect_diagnostics(bufnr, start_line, end_line)
+  local ok, diags = pcall(vim.diagnostic.get, bufnr)
+  if not ok or type(diags) ~= "table" or #diags == 0 then
+    return {}
+  end
+
+  local s0 = math.max(0, start_line - 1)
+  local e0 = math.max(s0, end_line - 1)
+  local filtered = {}
+  for _, d in ipairs(diags) do
+    local dl1 = d.lnum or 0
+    local dl2 = d.end_lnum or dl1
+    if dl2 >= s0 and dl1 <= e0 then
+      table.insert(filtered, d)
+    end
+  end
+  if #filtered == 0 then
+    return {}
+  end
+
+  table.sort(filtered, function(a, b)
+    if (a.lnum or 0) ~= (b.lnum or 0) then
+      return (a.lnum or 0) < (b.lnum or 0)
+    end
+    if (a.col or 0) ~= (b.col or 0) then
+      return (a.col or 0) < (b.col or 0)
+    end
+    return (a.severity or 99) < (b.severity or 99)
+  end)
+
+  local out = {}
+  local total_chars = 0
+  for _, d in ipairs(filtered) do
+    if #out >= 12 then
+      break
+    end
+    local sev = SEVERITY_NAMES[d.severity] or "DIAG"
+    local src = (d.source and d.source ~= "") and (" (" .. tostring(d.source) .. ")") or ""
+    local msg = vim.trim(tostring(d.message or ""):gsub("%s+", " "))
+    local line = string.format("- [%s] line %d%s: %s", sev, (d.lnum or 0) + 1, src, msg)
+    if total_chars + #line > 1200 then
+      break
+    end
+    table.insert(out, line)
+    total_chars = total_chars + #line + 1
+  end
+  return out
+end
+
+---@param abs_path string
+---@param root string
+---@return string
+local function relative_path(abs_path, root)
+  if not abs_path or abs_path == "" then
+    return "[No Name]"
+  end
+  local norm_path = vim.fs.normalize(abs_path)
+  local norm_root = vim.fs.normalize(root)
+  if norm_root ~= "" and norm_path:sub(1, #norm_root + 1) == (norm_root .. "/") then
+    return norm_path:sub(#norm_root + 2)
+  end
+  return vim.fs.basename(abs_path)
+end
+
+---@param bufnr integer
+---@param start_line integer
+---@param end_line integer
+---@param lines string[]
+---@return table
+local function build_selection(bufnr, start_line, end_line, lines)
+  local ask_cfg = config.get().ask or {}
+  local root = summary.get_root(bufnr)
+  local abs_path = vim.api.nvim_buf_get_name(bufnr)
+  local modified = vim.bo[bufnr].modified == true
+
+  local diagnostics = {}
+  if ask_cfg.include_diagnostics ~= false then
+    diagnostics = collect_diagnostics(bufnr, start_line, end_line)
+  end
+
+  local scopes = {}
+  if ask_cfg.include_scope ~= false then
+    local first_line = vim.api.nvim_buf_get_lines(bufnr, math.max(0, start_line - 1), start_line, false)[1] or ""
+    local first_col = (first_line:find("%S") or 1) - 1
+    scopes = treesitter.get_enclosing_scopes(bufnr, math.max(0, start_line - 1), first_col, {
+      max_scope_depth = 4,
+      max_scope_chars = 300,
+    })
+  end
+
+  return {
+    bufnr = bufnr,
+    root = root,
+    abs_path = abs_path,
+    rel_path = relative_path(abs_path, root),
+    filetype = vim.bo[bufnr].filetype or "",
+    start_line = start_line,
+    end_line = end_line,
+    text = table.concat(lines, "\n"),
+    modified = modified,
+    diagnostics = diagnostics,
+    scopes = scopes,
+  }
+end
+
+---@param sel table
+---@return string
+local function format_line_ref(sel)
+  if sel.start_line == sel.end_line then
+    return "line " .. tostring(sel.start_line)
+  end
+  return string.format("lines %d-%d", sel.start_line, sel.end_line)
+end
+
+---@return table
+function M.get_visual_selection()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local mode = vim.fn.mode()
+  local p1 = vim.fn.getpos("v")
+  local p2 = vim.fn.getpos(".")
+  local start_line = math.min(p1[2], p2[2])
+  local end_line = math.max(p1[2], p2[2])
+
+  local lines = {}
+  if mode == "v" or mode == "V" or mode == "\22" then
+    local ok, region = pcall(vim.fn.getregion, p1, p2, { type = mode })
+    if ok and type(region) == "table" then
+      lines = region
+    end
+  end
+  if #lines == 0 then
+    lines = vim.api.nvim_buf_get_lines(bufnr, start_line - 1, end_line, false)
+  end
+
+  return build_selection(bufnr, start_line, end_line, lines)
+end
+
+---@param bufnr? integer
+---@param line1 integer
+---@param line2 integer
+---@return table
+function M.get_range_selection(bufnr, line1, line2)
+  bufnr = (bufnr and bufnr ~= 0) and bufnr or vim.api.nvim_get_current_buf()
+  local s = math.max(1, math.min(line1, line2))
+  local e = math.max(s, math.max(line1, line2))
+  local lines = vim.api.nvim_buf_get_lines(bufnr, s - 1, e, false)
+  return build_selection(bufnr, s, e, lines)
+end
+
+---@param user_input string
+---@param sel table
+---@return string
+function M.build_prompt(user_input, sel)
+  local line_ref = format_line_ref(sel)
+  local file_link
+  if sel.abs_path and sel.abs_path ~= "" then
+    file_link = string.format("File: @%s (%s, full path: `%s`)", sel.rel_path, line_ref, sel.abs_path)
+    if sel.modified then
+      file_link = file_link .. " [unsaved buffer changes in Neovim — disk file may differ]"
+    end
+  else
+    file_link = string.format("File: [No Name] (%s)", line_ref)
+  end
+
+  local parts = {
+    vim.trim(user_input),
+    "",
+    file_link,
+  }
+
+  if sel.scopes and #sel.scopes > 0 then
+    table.insert(parts, "Scope: " .. table.concat(sel.scopes, " > "))
+  end
+
+  if sel.diagnostics and #sel.diagnostics > 0 then
+    table.insert(parts, "")
+    table.insert(parts, "Diagnostics:")
+    for _, d in ipairs(sel.diagnostics) do
+      table.insert(parts, d)
+    end
+  end
+
+  local ft = sel.filetype or ""
+  table.insert(parts, "")
+  table.insert(parts, "```" .. ft)
+  table.insert(parts, sel.text)
+  table.insert(parts, "```")
+
+  return table.concat(parts, "\n")
+end
+
+---@param full_prompt string
+---@return string[]
+function M.build_argv(full_prompt)
+  local cfg = config.get()
+  local ask_cfg = cfg.ask or {}
+  local argv = { cfg.backend.cmd }
+
+  if ask_cfg.model and ask_cfg.model ~= "" then
+    table.insert(argv, "--model")
+    table.insert(argv, ask_cfg.model)
+  end
+  if ask_cfg.effort and ask_cfg.effort ~= "" then
+    table.insert(argv, "--effort")
+    table.insert(argv, ask_cfg.effort)
+  end
+  if type(ask_cfg.extra_args) == "table" then
+    for _, arg in ipairs(ask_cfg.extra_args) do
+      table.insert(argv, arg)
+    end
+  end
+
+  table.insert(argv, "--prompt-interactive=" .. full_prompt)
+  return argv
+end
+
+---@param full_prompt string
+---@param root string
+---@return { win: integer, buf: integer, job: integer }
+function M.open_split(full_prompt, root)
+  local ask_cfg = config.get().ask or {}
+
+  vim.cmd("botright vsplit")
+  local win = vim.api.nvim_get_current_win()
+
+  if type(ask_cfg.split_width) == "number" and ask_cfg.split_width > 0 then
+    local width = ask_cfg.split_width < 1 and math.floor(vim.o.columns * ask_cfg.split_width)
+      or math.floor(ask_cfg.split_width)
+    if width >= 10 then
+      vim.api.nvim_win_set_width(win, width)
+    end
+  end
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_win_set_buf(win, buf)
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].signcolumn = "no"
+  vim.bo[buf].bufhidden = "wipe"
+
+  local job = vim.fn.jobstart(M.build_argv(full_prompt), {
+    term = true,
+    cwd = root,
+    on_exit = function(_, exit_code)
+      vim.schedule(function()
+        if ask_cfg.close_on_exit and exit_code == 0 then
+          if vim.api.nvim_win_is_valid(win) then
+            pcall(vim.api.nvim_win_close, win, true)
+          end
+          if vim.api.nvim_buf_is_valid(buf) then
+            pcall(vim.api.nvim_buf_delete, buf, { force = true })
+          end
+        end
+        if ask_cfg.checktime_on_exit ~= false then
+          pcall(vim.cmd, "checktime")
+        end
+      end)
+    end,
+  })
+
+  if ask_cfg.start_insert ~= false and #vim.api.nvim_list_uis() > 0 then
+    vim.cmd("startinsert")
+  end
+
+  return { win = win, buf = buf, job = job }
+end
+
+---@param sel table
+---@param initial_prompt? string
+function M.prompt_and_open(sel, initial_prompt)
+  if initial_prompt and vim.trim(initial_prompt) ~= "" then
+    M.open_split(M.build_prompt(initial_prompt, sel), sel.root)
+    return
+  end
+
+  local line_ref = (sel.start_line == sel.end_line) and tostring(sel.start_line)
+    or string.format("%d-%d", sel.start_line, sel.end_line)
+  local label = string.format("Antigravity (%s:%s): ", sel.rel_path, line_ref)
+
+  vim.ui.input({ prompt = label }, function(input)
+    if not input or vim.trim(input) == "" then
+      return
+    end
+    M.open_split(M.build_prompt(input, sel), sel.root)
+  end)
+end
+
+function M.ask_visual()
+  local sel = M.get_visual_selection()
+  local esc = vim.api.nvim_replace_termcodes("<Esc>", true, false, true)
+  vim.api.nvim_feedkeys(esc, "nx", false)
+  M.prompt_and_open(sel)
+end
+
+---@param opts { line1: integer, line2: integer, range: integer, args?: string }
+function M.ask_command(opts)
+  opts = opts or {}
+  local line1, line2
+  if opts.range and opts.range > 0 then
+    line1, line2 = opts.line1, opts.line2
+  else
+    local cur = vim.api.nvim_win_get_cursor(0)[1]
+    line1, line2 = cur, cur
+  end
+  local sel = M.get_range_selection(0, line1, line2)
+  M.prompt_and_open(sel, opts.args)
+end
+
+function M.setup()
+  local ask_cfg = config.get().ask
+  if ask_cfg and ask_cfg.enabled and ask_cfg.keymap then
+    vim.keymap.set("x", ask_cfg.keymap, M.ask_visual, {
+      silent = true,
+      noremap = true,
+      desc = "Antigravity: Prompt with selection",
+    })
+  end
+end
+
+return M
