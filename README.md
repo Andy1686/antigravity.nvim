@@ -20,13 +20,13 @@ Try it straight from the repository directory:
 nvim --cmd "set rtp+=."
 ```
 
-## Installation (local development)
+## Installation
 
 With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
 {
-  dir = "/home/andy/Projects/nvim/antigravity-nvim",
+  "Andy1686/antigravity.nvim",
   opts = {
     backend = {
       cmd = "agy",
@@ -113,7 +113,7 @@ To let `blink.cmp` own `<C-Space>`, `<Tab>`, `<C-e>`, and `ghost_text` without k
 
 ```lua
 {
-  dir = "/home/andy/Projects/nvim/antigravity-nvim",
+  "Andy1686/antigravity.nvim",
   opts = {
     keymaps = false,
   },
