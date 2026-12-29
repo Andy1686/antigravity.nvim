@@ -164,19 +164,63 @@ function M.get_range_selection(bufnr, line1, line2)
   return build_selection(bufnr, s, e, lines)
 end
 
+---@param bufnr? integer
+---@return table
+function M.get_file_selection(bufnr)
+  bufnr = (bufnr and bufnr ~= 0) and bufnr or vim.api.nvim_get_current_buf()
+  local ask_cfg = config.get().ask or {}
+  local root = summary.get_root(bufnr)
+  local abs_path = vim.api.nvim_buf_get_name(bufnr)
+  local modified = vim.bo[bufnr].modified == true
+
+  local diagnostics = {}
+  if ask_cfg.include_diagnostics ~= false then
+    diagnostics = collect_diagnostics(bufnr, 1, math.max(1, vim.api.nvim_buf_line_count(bufnr)))
+  end
+
+  local text = nil
+  if not abs_path or abs_path == "" then
+    text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
+  end
+
+  return {
+    bufnr = bufnr,
+    root = root,
+    abs_path = abs_path,
+    rel_path = relative_path(abs_path, root),
+    filetype = vim.bo[bufnr].filetype or "",
+    whole_file = true,
+    text = text,
+    modified = modified,
+    diagnostics = diagnostics,
+    scopes = {},
+  }
+end
+
 ---@param user_input string
 ---@param sel table
 ---@return string
 function M.build_prompt(user_input, sel)
-  local line_ref = format_line_ref(sel)
   local file_link
-  if sel.abs_path and sel.abs_path ~= "" then
-    file_link = string.format("File: @%s (%s, full path: `%s`)", sel.rel_path, line_ref, sel.abs_path)
-    if sel.modified then
-      file_link = file_link .. " [unsaved buffer changes in Neovim — disk file may differ]"
+  if sel.whole_file then
+    if sel.abs_path and sel.abs_path ~= "" then
+      file_link = string.format("File: @%s (full path: `%s`)", sel.rel_path, sel.abs_path)
+      if sel.modified then
+        file_link = file_link .. " [unsaved buffer changes in Neovim — disk file may differ]"
+      end
+    else
+      file_link = "File: [No Name]"
     end
   else
-    file_link = string.format("File: [No Name] (%s)", line_ref)
+    local line_ref = format_line_ref(sel)
+    if sel.abs_path and sel.abs_path ~= "" then
+      file_link = string.format("File: @%s (%s, full path: `%s`)", sel.rel_path, line_ref, sel.abs_path)
+      if sel.modified then
+        file_link = file_link .. " [unsaved buffer changes in Neovim — disk file may differ]"
+      end
+    else
+      file_link = string.format("File: [No Name] (%s)", line_ref)
+    end
   end
 
   local parts = {
@@ -197,11 +241,13 @@ function M.build_prompt(user_input, sel)
     end
   end
 
-  local ft = sel.filetype or ""
-  table.insert(parts, "")
-  table.insert(parts, "```" .. ft)
-  table.insert(parts, sel.text)
-  table.insert(parts, "```")
+  if sel.text ~= nil then
+    local ft = sel.filetype or ""
+    table.insert(parts, "")
+    table.insert(parts, "```" .. ft)
+    table.insert(parts, sel.text)
+    table.insert(parts, "```")
+  end
 
   return table.concat(parts, "\n")
 end
@@ -290,9 +336,14 @@ function M.prompt_and_open(sel, initial_prompt)
     return
   end
 
-  local line_ref = (sel.start_line == sel.end_line) and tostring(sel.start_line)
-    or string.format("%d-%d", sel.start_line, sel.end_line)
-  local label = string.format("Antigravity (%s:%s): ", sel.rel_path, line_ref)
+  local label
+  if sel.whole_file then
+    label = string.format("Antigravity (%s): ", sel.rel_path)
+  else
+    local line_ref = (sel.start_line == sel.end_line) and tostring(sel.start_line)
+      or string.format("%d-%d", sel.start_line, sel.end_line)
+    label = string.format("Antigravity (%s:%s): ", sel.rel_path, line_ref)
+  end
 
   vim.ui.input({ prompt = label }, function(input)
     if not input or vim.trim(input) == "" then
@@ -300,6 +351,10 @@ function M.prompt_and_open(sel, initial_prompt)
     end
     M.open_split(M.build_prompt(input, sel), sel.root)
   end)
+end
+
+function M.ask_file()
+  M.prompt_and_open(M.get_file_selection(0))
 end
 
 function M.ask_visual()
@@ -312,14 +367,12 @@ end
 ---@param opts { line1: integer, line2: integer, range: integer, args?: string }
 function M.ask_command(opts)
   opts = opts or {}
-  local line1, line2
+  local sel
   if opts.range and opts.range > 0 then
-    line1, line2 = opts.line1, opts.line2
+    sel = M.get_range_selection(0, opts.line1, opts.line2)
   else
-    local cur = vim.api.nvim_win_get_cursor(0)[1]
-    line1, line2 = cur, cur
+    sel = M.get_file_selection(0)
   end
-  local sel = M.get_range_selection(0, line1, line2)
   M.prompt_and_open(sel, opts.args)
 end
 
@@ -330,6 +383,11 @@ function M.setup()
       silent = true,
       noremap = true,
       desc = "Antigravity: Prompt with selection",
+    })
+    vim.keymap.set("n", ask_cfg.keymap, M.ask_file, {
+      silent = true,
+      noremap = true,
+      desc = "Antigravity: Prompt with current file",
     })
   end
 end

@@ -17,6 +17,7 @@ function M.setup(opts)
 end
 
 M.ask = ask.ask_visual
+M.ask_file = ask.ask_file
 M.ask_command = ask.ask_command
 
 M.trigger = completion.trigger

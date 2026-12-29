@@ -92,7 +92,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
     },
     ask = {
       enabled = true,
-      keymap = "<leader>ia", -- visual mode; stays active even when keymaps = false
+      keymap = "<leader>ia", -- normal (whole file) & visual (selection); stays active even when keymaps = false
       model = nil, -- nil uses agy's default interactive model
       effort = nil,
       extra_args = {},
@@ -161,7 +161,7 @@ opts = {
 - `:AntigravitySummaryRefresh!` — compress the project summary using one `agy` call.
 - `:AntigravityStats` — show session stats (requests, cache hits, type-ahead hits, cancelled, errors, approximate tokens).
 - `:AntigravityHistory` — view saved `agy` conversation history (opens directly if there is one, or uses `Snacks.picker` with preview if there are multiple; falls back to `vim.ui.select`).
-- `:AntigravityAsk [prompt]` (range-enabled) — prompt `agy` in a vertical split on the right with the selected lines and file link (also bound to `<leader>ia` in Visual mode, even when `keymaps = false` for `blink.cmp`).
+- `:AntigravityAsk [prompt]` (range-enabled) — prompt `agy` in a vertical split on the right with the selected lines or, without a range, the current file link only (also bound to `<leader>ia` in Normal mode for the whole file and Visual mode for the selection, even when `keymaps = false` for `blink.cmp`).
 
 ## Token-saving design
 
