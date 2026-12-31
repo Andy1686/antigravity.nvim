@@ -103,6 +103,14 @@ M.defaults = {
     checktime_on_exit = true, -- Reload buffers modified on disk by `agy` when the split exits.
     start_insert = true, -- Enter Terminal-mode automatically when the split opens.
     close_on_exit = true, -- Close the split window automatically when `agy` exits with code 0.
+    -- Prompt input UI opened by `<leader>ia` / `:AntigravityAsk` (without inline args).
+    input = {
+      style = "textarea", -- "textarea" (multi-line float via Snacks.win / nvim_open_win) or "ui_input".
+      width = 72, -- Integer columns or 0<w<1 ratio of editor columns.
+      height = 8, -- Integer lines or 0<h<1 ratio of editor lines.
+      border = "rounded", -- Floating window border style.
+      backdrop = false, -- Keep false so selected code behind the prompt stays readable.
+    },
   },
 }
 

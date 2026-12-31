@@ -347,30 +347,262 @@ function M.open_split(full_prompt, root)
   return { win = win, buf = buf, job = job }
 end
 
---- Prompt the user via `vim.ui.input` (unless `initial_prompt` is given) and open the split.
+--- Resolve a floating dimension from an integer or `(0, 1)` editor ratio.
+---@param val any
+---@param total integer
+---@param fallback integer
+---@param min_val integer
+---@param max_val integer
+---@return integer
+local function resolve_dim(val, total, fallback, min_val, max_val)
+  local n = (type(val) == "number" and val > 0) and val or fallback
+  if n < 1 then
+    n = math.floor(total * n)
+  else
+    n = math.floor(n)
+  end
+  return math.max(min_val, math.min(n, max_val))
+end
+
+--- Read the full text of a scratch textarea buffer.
+---@param buf integer
+---@return string
+local function read_buf_text(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return ""
+  end
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+end
+
+--- Open a multi-line floating prompt textarea using `Snacks.win` when available,
+--- falling back to Neovim's native `nvim_open_win`.
+---@param opts { title?: string }
+---@param on_submit fun(value: string|nil)
+---@return { buf: integer|nil, win: integer|nil, submit: fun(), cancel: fun() }
+function M.open_textarea(opts, on_submit)
+  opts = opts or {}
+  local input_cfg = (config.get().ask and config.get().ask.input) or {}
+  local parent_win = vim.api.nvim_get_current_win()
+  local max_w = math.max(20, vim.o.columns - 4)
+  local max_h = math.max(4, vim.o.lines - 4)
+  local width = resolve_dim(input_cfg.width, vim.o.columns, 72, 20, max_w)
+  local height = resolve_dim(input_cfg.height, vim.o.lines, 8, 3, max_h)
+  local border = input_cfg.border or "rounded"
+  local title = " " .. (opts.title or "Antigravity") .. " "
+  local footer = " <C-s> / <CR>(n): submit · <CR>(i): newline · q / <Esc>: cancel "
+
+  local done = false
+  local buf_id = nil
+  local win_id = nil
+
+  local function finish(value, close_fn)
+    if done then
+      return
+    end
+    done = true
+    vim.cmd.stopinsert()
+    if close_fn then
+      pcall(close_fn)
+    end
+    vim.schedule(function()
+      if vim.api.nvim_win_is_valid(parent_win) then
+        vim.api.nvim_set_current_win(parent_win)
+      end
+      on_submit(value)
+    end)
+  end
+
+  local snacks = _G.Snacks
+  if not (snacks and snacks.win) then
+    local ok, mod = pcall(require, "snacks")
+    if ok and mod and mod.win then
+      snacks = mod
+    else
+      snacks = nil
+    end
+  end
+
+  if snacks then
+    local win_obj
+    local function submit()
+      local target_buf = (win_obj and win_obj.buf) or buf_id
+      local text = target_buf and read_buf_text(target_buf) or ""
+      finish(text, function()
+        if win_obj then
+          win_obj:close()
+        end
+      end)
+    end
+    local function cancel()
+      finish(nil, function()
+        if win_obj then
+          win_obj:close()
+        end
+      end)
+    end
+
+    local backdrop = input_cfg.backdrop
+    if backdrop == true then
+      backdrop = 60
+    elseif backdrop == nil then
+      backdrop = false
+    end
+
+    -- Override `q` directly to avoid Snacks.win duplicate-keymap warnings against `defaults.keys.q`.
+    win_obj = snacks.win({
+      position = "float",
+      enter = true,
+      minimal = true,
+      fixbuf = true,
+      backdrop = backdrop,
+      border = border,
+      width = width,
+      height = height,
+      title = title,
+      title_pos = "center",
+      footer = footer,
+      footer_pos = "center",
+      wo = {
+        wrap = true,
+        linebreak = true,
+        cursorline = false,
+        winhighlight = "NormalFloat:SnacksInputNormal,FloatBorder:SnacksInputBorder,FloatTitle:SnacksInputTitle",
+      },
+      bo = {
+        buftype = "nofile",
+        bufhidden = "wipe",
+        swapfile = false,
+        filetype = "markdown",
+        modifiable = true,
+      },
+      b = {
+        completion = false,
+      },
+      keys = {
+        q = { "q", cancel, mode = "n", desc = "Cancel prompt" },
+        esc = { "<Esc>", cancel, mode = "n", desc = "Cancel prompt" },
+        submit_n = { "<CR>", submit, mode = "n", desc = "Submit prompt" },
+        submit_cs = { "<C-s>", submit, mode = { "n", "i" }, desc = "Submit prompt" },
+        submit_mcr = { "<M-CR>", submit, mode = { "n", "i" }, desc = "Submit prompt" },
+      },
+      on_close = function()
+        finish(nil, nil)
+      end,
+    })
+
+    buf_id = win_obj and win_obj.buf or nil
+    win_id = win_obj and win_obj.win or nil
+
+    if #vim.api.nvim_list_uis() > 0 then
+      vim.cmd("startinsert")
+    end
+
+    return {
+      buf = buf_id,
+      win = win_id,
+      submit = submit,
+      cancel = cancel,
+    }
+  end
+
+  -- Native Neovim floating window fallback when `snacks.nvim` is not installed.
+  buf_id = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf_id].buftype = "nofile"
+  vim.bo[buf_id].bufhidden = "wipe"
+  vim.bo[buf_id].swapfile = false
+  vim.bo[buf_id].filetype = "markdown"
+  vim.bo[buf_id].modifiable = true
+  vim.b[buf_id].completion = false
+
+  win_id = vim.api.nvim_open_win(buf_id, true, {
+    relative = "editor",
+    row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+    col = math.max(0, math.floor((vim.o.columns - width) / 2)),
+    width = width,
+    height = height,
+    style = "minimal",
+    border = border,
+    title = title,
+    title_pos = "center",
+    footer = footer,
+    footer_pos = "center",
+  })
+  vim.wo[win_id].wrap = true
+  vim.wo[win_id].linebreak = true
+  vim.wo[win_id].cursorline = false
+
+  local function close_native()
+    if win_id and vim.api.nvim_win_is_valid(win_id) then
+      pcall(vim.api.nvim_win_close, win_id, true)
+    end
+  end
+  local function submit()
+    finish(read_buf_text(buf_id), close_native)
+  end
+  local function cancel()
+    finish(nil, close_native)
+  end
+
+  local map_opts = { buffer = buf_id, silent = true, noremap = true }
+  vim.keymap.set("n", "q", cancel, map_opts)
+  vim.keymap.set("n", "<Esc>", cancel, map_opts)
+  vim.keymap.set("n", "<CR>", submit, map_opts)
+  vim.keymap.set({ "n", "i" }, "<C-s>", submit, map_opts)
+  vim.keymap.set({ "n", "i" }, "<M-CR>", submit, map_opts)
+
+  vim.api.nvim_create_autocmd("WinClosed", {
+    pattern = tostring(win_id),
+    once = true,
+    callback = function()
+      finish(nil, nil)
+    end,
+  })
+
+  if #vim.api.nvim_list_uis() > 0 then
+    vim.cmd("startinsert")
+  end
+
+  return {
+    buf = buf_id,
+    win = win_id,
+    submit = submit,
+    cancel = cancel,
+  }
+end
+
+--- Prompt the user via textarea (or `vim.ui.input` when configured) and open the split.
 ---@param sel table
 ---@param initial_prompt? string
+---@return table|nil
 function M.prompt_and_open(sel, initial_prompt)
   if initial_prompt and vim.trim(initial_prompt) ~= "" then
     M.open_split(M.build_prompt(initial_prompt, sel), sel.root)
-    return
+    return nil
   end
 
-  local label
+  local ask_cfg = config.get().ask or {}
+  local title
   if sel.whole_file then
-    label = string.format("Antigravity (%s): ", sel.rel_path)
+    title = string.format("Antigravity (%s)", sel.rel_path)
   else
     local line_ref = (sel.start_line == sel.end_line) and tostring(sel.start_line)
       or string.format("%d-%d", sel.start_line, sel.end_line)
-    label = string.format("Antigravity (%s:%s): ", sel.rel_path, line_ref)
+    title = string.format("Antigravity (%s:%s)", sel.rel_path, line_ref)
   end
 
-  vim.ui.input({ prompt = label }, function(input)
+  local function handle_input(input)
     if not input or vim.trim(input) == "" then
       return
     end
     M.open_split(M.build_prompt(input, sel), sel.root)
-  end)
+  end
+
+  if ask_cfg.input and ask_cfg.input.style == "ui_input" then
+    vim.ui.input({ prompt = title .. ": " }, handle_input)
+    return nil
+  end
+
+  return M.open_textarea({ title = title }, handle_input)
 end
 
 --- Prompt with the current file (whole-file mode; Normal-mode `<leader>ia`).

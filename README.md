@@ -102,6 +102,13 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
       checktime_on_exit = true,
       start_insert = true,
       close_on_exit = true,
+      input = {
+        style = "textarea", -- "textarea" (multi-line float via Snacks.win / nvim_open_win) or "ui_input"
+        width = 72,
+        height = 8,
+        border = "rounded",
+        backdrop = false,
+      },
     },
   },
 }
@@ -161,7 +168,7 @@ opts = {
 - `:AntigravitySummaryRefresh!` — compress the project summary using one `agy` call.
 - `:AntigravityStats` — show session stats (requests, cache hits, type-ahead hits, cancelled, errors, approximate tokens).
 - `:AntigravityHistory` — view saved `agy` conversation history (opens directly if there is one, or uses `Snacks.picker` with preview if there are multiple; falls back to `vim.ui.select`).
-- `:AntigravityAsk [prompt]` (range-enabled) — prompt `agy` in a vertical split on the right with the selected lines or, without a range, the current file link only (also bound to `<leader>ia` in Normal mode for the whole file and Visual mode for the selection, even when `keymaps = false` for `blink.cmp`).
+- `:AntigravityAsk [prompt]` (range-enabled) — prompt `agy` in a vertical split on the right with the selected lines or, without a range, the current file link only (also bound to `<leader>ia` in Normal mode for the whole file and Visual mode for the selection, even when `keymaps = false` for `blink.cmp`). Opens a multi-line floating textarea (`<C-s>` / `<M-CR>` / Normal `<CR>` to submit, Insert `<CR>` for newline, Normal `q` / `<Esc>` to cancel; set `ask.input.style = "ui_input"` to use `vim.ui.input`).
 
 ## Token-saving design
 
